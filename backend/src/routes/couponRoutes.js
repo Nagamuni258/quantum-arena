@@ -1,0 +1,188 @@
+import express from 'express';
+import { Coupon, Order } from '../models/index.js';
+import { authService } from '../services/authService.js';
+
+const router = express.Router();
+
+// Validate coupon - does not require auth (users may apply coupons as guests)
+router.post('/validate', async (req, res) => {
+  try {
+    const { code, cartSubtotal = 0 } = req.body;
+
+    if (!code) {
+      return res.status(400).json({ valid: false, message: 'Coupon code is required' });
+    }
+
+    const cleanCode = code.trim().toUpperCase();
+    const userId = req.user?.userId;
+
+    let query = { code: cleanCode, isActive: true, expiresAt: { $gt: new Date() } };
+    if (userId) query.userId = userId;
+
+    const coupon = await Coupon.findOne(query);
+
+    if (!coupon) {
+      // Try without userId (system-wide coupons)
+      const systemCoupon = await Coupon.findOne({
+        code: cleanCode,
+        isActive: true,
+        userId: null,
+        expiresAt: { $gt: new Date() },
+      });
+
+      if (!systemCoupon) {
+        return res.status(404).json({ valid: false, message: 'Invalid promo code' });
+      }
+
+      // Check min purchase
+      if (cartSubtotal < systemCoupon.minPurchase) {
+        return res.status(400).json({
+          valid: false,
+          message: `Minimum order value of $${systemCoupon.minPurchase.toFixed(2)} required for code ${systemCoupon.code}`,
+        });
+      }
+
+      // Check usage limit
+      if (systemCoupon.usageLimit !== null && systemCoupon.usedCount >= systemCoupon.usageLimit) {
+        return res.status(400).json({ valid: false, message: 'Coupon usage limit reached' });
+      }
+
+      let discountAmount = 0;
+      if (systemCoupon.type === 'percentage') {
+        discountAmount = parseFloat(((cartSubtotal * systemCoupon.value) / 100).toFixed(2));
+      } else if (systemCoupon.type === 'fixed') {
+        discountAmount = Math.min(cartSubtotal, systemCoupon.value);
+      }
+
+      return res.json({
+        valid: true,
+        code: systemCoupon.code,
+        type: systemCoupon.type,
+        value: systemCoupon.value,
+        discountAmount,
+        description: systemCoupon.description,
+        minPurchase: systemCoupon.minPurchase,
+      });
+    }
+
+    // Check min purchase
+    if (cartSubtotal < coupon.minPurchase) {
+      return res.status(400).json({
+        valid: false,
+        message: `Minimum order value of $${coupon.minPurchase.toFixed(2)} required for code ${coupon.code}`,
+      });
+    }
+
+    // Check usage limit
+    if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) {
+      return res.status(400).json({ valid: false, message: 'Coupon usage limit reached' });
+    }
+
+    let discountAmount = 0;
+    if (coupon.type === 'percentage') {
+      discountAmount = parseFloat(((cartSubtotal * coupon.value) / 100).toFixed(2));
+    } else if (coupon.type === 'fixed') {
+      discountAmount = Math.min(cartSubtotal, coupon.value);
+    }
+
+    res.json({
+      valid: true,
+      code: coupon.code,
+      type: coupon.type,
+      value: coupon.value,
+      discountAmount,
+      description: coupon.description,
+      minPurchase: coupon.minPurchase,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Get user's available coupons - requires auth
+router.use(authService.authMiddleware.bind(authService));
+
+// GET /api/coupons/active - List available promo codes for user
+router.get('/active', async (req, res) => {
+  try {
+    const now = new Date();
+    const coupons = await Coupon.find({
+      userId: req.user.userId,
+      isActive: true,
+      $or: [
+        { expiresAt: null },
+        { expiresAt: { $gt: now } },
+      ],
+    }).select('-userId -createdAt -updatedAt');
+
+    // Also get system-wide coupons
+    const systemCoupons = await Coupon.find({
+      userId: null,
+      isActive: true,
+      $or: [
+        { expiresAt: null },
+        { expiresAt: { $gt: now } },
+      ],
+    }).select('-userId -createdAt -updatedAt');
+
+    res.json({ success: true, coupons: [...coupons, ...systemCoupons] });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// GET /api/coupons - List user's personal coupons (with details)
+router.get('/', async (req, res) => {
+  try {
+    const coupons = await Coupon.find({
+      $or: [
+        { userId: req.user.userId },
+        { userId: null, isActive: true, expiresAt: { $gt: new Date() } },
+      ],
+    }).sort({ createdAt: -1 });
+    res.json({ success: true, coupons });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// POST /api/checkout/order - Process supplement order (requires auth)
+router.post('/order', async (req, res) => {
+  try {
+    const { cartItems, subtotal, discount, total, paymentMethod, couponCode } = req.body;
+
+    // Create the order
+    const order = new Order({
+      userId: req.user.userId,
+      cartItems: cartItems || [],
+      subtotal: subtotal || 0,
+      discount: discount || 0,
+      couponCode: couponCode || null,
+      total: total || 0,
+      paymentMethod: paymentMethod || 'card',
+      paymentStatus: total === 0 ? 'paid' : 'pending',
+      status: 'confirmed',
+    });
+
+    await order.save();
+
+    // Increment coupon usage count if applied
+    if (couponCode) {
+      const cleanCode = couponCode.trim().toUpperCase();
+      await Coupon.findOneAndUpdate(
+        { code: cleanCode, $or: [{ userId: req.user.userId }, { userId: null }] },
+        { $inc: { usedCount: 1 } }
+      );
+    }
+
+    const populated = await Order.findById(order._id)
+      .populate('cartItems.supplement', 'name image category')
+      .lean();
+
+    res.status(201).json({ success: true, order: populated });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+export default router;
