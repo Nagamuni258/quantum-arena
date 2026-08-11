@@ -1,0 +1,14 @@
+export { default as authRoutes } from './authRoutes.js';
+export { default as profileRoutes } from './profileRoutes.js';
+export { default as nutritionRoutes } from './nutritionRoutes.js';
+export { default as workoutRoutes } from './workoutRoutes.js';
+export { default as cheatMealRoutes } from './cheatMealRoutes.js';
+export { default as supplementRoutes } from './supplementRoutes.js';
+export { default as couponRoutes } from './couponRoutes.js';
+export { default as recipeRoutes } from './recipeRoutes.js';
+export { default as weightRoutes } from './weightRoutes.js';
+export { default as achievementRoutes } from './achievementRoutes.js';
+export { default as pantryRoutes } from './pantryRoutes.js';
+export { default as goalRoutes } from './goalRoutes.js';
+export { default as formAnalysisRoutes } from './formAnalysisRoutes.js';
+export { default as scannerRoutes } from './scannerRoutes.js';

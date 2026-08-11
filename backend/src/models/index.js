@@ -1,0 +1,19 @@
+// C:\Users\nagam\OneDrive\Desktop\fitai prj\backend\src\models\index.js
+export { User } from './User.js';
+export { UserProfile } from './UserProfile.js';
+export { GoalSettings } from './GoalSettings.js';
+export { ActivityLog } from './ActivityLog.js';
+export { NutritionLog } from './NutritionLog.js';
+export { CheatMealLog } from './CheatMealLog.js';
+export { Recipe } from './Recipe.js';
+export { UserAchievement } from './UserAchievement.js';
+export { SupplementOffer } from './SupplementOffer.js';
+export { SupplementSchedule } from './SupplementSchedule.js';
+export { Order } from './Order.js';
+export { Coupon } from './Coupon.js';
+export { RedemptionLog } from './RedemptionLog.js';
+export { FormAnalysis } from './FormAnalysis.js';
+export { PantryItem } from './PantryItem.js';
+export { WorkoutPlan } from './WorkoutPlan.js';
+export { WeightLog } from './WeightLog.js';
+export { AccountabilityPartner } from './AccountabilityPartner.js';
