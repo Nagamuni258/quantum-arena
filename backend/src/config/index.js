@@ -20,13 +20,18 @@ export const config = {
   },
 
   cors: {
-    origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+    // Comma-separated list of allowed browser origins.
+    origins: (process.env.FRONTEND_URL || 'http://localhost:5173')
+      .split(',')
+      .map((o) => o.trim().replace(/\/+$/, ''))
+      .filter(Boolean),
     credentials: true,
   },
 
   rateLimit: {
     windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS, 10) || 900000, // 15 minutes
     max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS, 10) || 100,
+    authMax: parseInt(process.env.RATE_LIMIT_AUTH_MAX, 10) || 10,
   },
 
   email: {

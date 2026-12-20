@@ -1,9 +1,8 @@
 import express from 'express';
-import cors from 'cors';
 import helmet from 'helmet';
 import { config } from './config/index.js';
 import { connectDB, disconnectDB } from './config/database-memory.js';
-import { errorHandler, notFoundHandler } from './middleware/index.js';
+import { errorHandler, notFoundHandler, corsMiddleware, apiLimiter } from './middleware/index.js';
 import {
   authRoutes,
   profileRoutes,
@@ -24,10 +23,8 @@ import {
 const app = express();
 
 app.use(helmet());
-app.use(cors({
-  origin: process.env.CORS_ORIGIN || '*',
-  credentials: true,
-}));
+app.set('trust proxy', 1); // correct client IPs for rate limiting behind a proxy
+app.use(corsMiddleware);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -35,6 +32,7 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+app.use('/api', apiLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/nutrition', nutritionRoutes);

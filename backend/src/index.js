@@ -1,10 +1,9 @@
 // C:\Users\nagam\OneDrive\Desktop\fitai prj\backend\src\index.js
 import express from 'express';
-import cors from 'cors';
 import helmet from 'helmet';
 import { config } from './config/index.js';
 import { connectDB } from './config/database.js';
-import { errorHandler, notFoundHandler } from './middleware/index.js';
+import { errorHandler, notFoundHandler, corsMiddleware, apiLimiter } from './middleware/index.js';
 import {
   authRoutes,
   profileRoutes,
@@ -26,10 +25,8 @@ const app = express();
 
 // Security middleware
 app.use(helmet());
-app.use(cors({
-  origin: process.env.CORS_ORIGIN || '*',
-  credentials: true,
-}));
+app.set('trust proxy', 1); // correct client IPs for rate limiting behind a proxy
+app.use(corsMiddleware);
 
 // Body parsing
 app.use(express.json({ limit: '10mb' }));
@@ -41,6 +38,7 @@ app.get('/health', (req, res) => {
 });
 
 // API Routes
+app.use('/api', apiLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/nutrition', nutritionRoutes);
