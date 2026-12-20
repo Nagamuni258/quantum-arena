@@ -1,11 +1,12 @@
 // C:\Users\nagam\OneDrive\Desktop\fitai prj\backend\src\routes\authRoutes.js
 import express from 'express';
 import { authService } from '../services/authService.js';
+import { authLimiter } from '../middleware/security.js';
 
 const router = express.Router();
 
 // Register
-router.post('/register', async (req, res) => {
+router.post('/register', authLimiter, async (req, res) => {
   try {
     const { email, password, name } = req.body;
     const result = await authService.register({ email, password, name });
@@ -17,7 +18,7 @@ router.post('/register', async (req, res) => {
 });
 
 // Login
-router.post('/login', async (req, res) => {
+router.post('/login', authLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
     const result = await authService.login(email, password);
@@ -71,7 +72,7 @@ router.post('/change-password', authService.authMiddleware.bind(authService), as
 });
 
 // Forgot password
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', authLimiter, async (req, res) => {
   try {
     const { email } = req.body;
     await authService.forgotPassword(email);
@@ -82,7 +83,7 @@ router.post('/forgot-password', async (req, res) => {
 });
 
 // Reset password
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', authLimiter, async (req, res) => {
   try {
     const { token, newPassword } = req.body;
     await authService.resetPassword(token, newPassword);
