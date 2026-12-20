@@ -23,7 +23,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const API_BASE_URL = 'http://localhost:3000/api';
+import { API_BASE_URL } from '../config';
 const TOKEN_KEY = 'fitai_access_token';
 const REFRESH_KEY = 'fitai_refresh_token';
 const USER_KEY = 'fitai_user';

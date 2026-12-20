@@ -1,6 +1,6 @@
 import { Supplement, Coupon, OrderDetails, CheatMealRecord, CartItem, Recipe, Achievement, Meal, Exercise, AnalysisResult } from '../types';
 
-const API_BASE_URL = 'http://localhost:3000/api';
+import { API_BASE_URL } from '../config';
 
 const getAuthToken = (): string | null => {
   return localStorage.getItem('fitai_access_token');
