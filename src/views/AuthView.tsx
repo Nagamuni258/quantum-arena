@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { MaterialSymbol } from '../components/MaterialSymbol';
 import { useAuth } from '../contexts/AuthContext';
+import { API_BASE_URL } from '../config';
 
 interface AuthViewProps {
   mode: 'login' | 'onboarding';
@@ -47,7 +48,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ mode, onSelectTab, onLoginSu
     try {
       await register(email, password || 'password123', `User ${email.split('@')[0]}`);
       // Create profile with onboarding data
-      await fetch('http://localhost:3000/api/profile', {
+      await fetch(`${API_BASE_URL}/profile`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('fitai_access_token')}` },
         body: JSON.stringify({
