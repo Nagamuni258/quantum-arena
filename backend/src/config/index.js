@@ -21,7 +21,7 @@ export const config = {
 
   cors: {
     // Comma-separated list of allowed browser origins.
-    origins: (process.env.FRONTEND_URL || 'http://localhost:5173')
+    origins: (process.env.FRONTEND_URL || 'https://localhost:5173,http://localhost:5173')
       .split(',')
       .map((o) => o.trim().replace(/\/+$/, ''))
       .filter(Boolean),

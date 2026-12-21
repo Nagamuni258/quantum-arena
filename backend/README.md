@@ -36,7 +36,7 @@ npm run dev
 | `MONGODB_URI` | MongoDB connection string | mongodb://localhost:27017/fitai |
 | `JWT_SECRET` | JWT signing secret (min 32 chars) | - |
 | `JWT_REFRESH_SECRET` | Refresh token secret (min 32 chars) | - |
-| `FRONTEND_URL` | Allowed browser origins, comma-separated (Capacitor app origins are always allowed) | http://localhost:5173 |
+| `FRONTEND_URL` | Allowed browser origins, comma-separated (Capacitor app origins are always allowed) | https://localhost:5173,http://localhost:5173 |
 | `RATE_LIMIT_MAX_REQUESTS` | Requests per IP per window on `/api` | 100 |
 | `RATE_LIMIT_AUTH_MAX` | Failed login/register/reset attempts per IP per window | 10 |
 
