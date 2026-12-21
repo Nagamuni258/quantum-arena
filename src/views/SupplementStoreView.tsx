@@ -16,7 +16,7 @@ import {
   RefreshCw,
   Bell
 } from 'lucide-react';
-import { Supplement, CartItem, TabType } from '../types';
+import { Supplement, CartItem, TabType, StepOfferTier } from '../types';
 import { apiService } from '../services/apiService';
 
 interface SupplementStoreViewProps {
@@ -38,6 +38,8 @@ export const SupplementStoreView: React.FC<SupplementStoreViewProps> = ({
   const [slotFilter, setSlotFilter] = useState<string>('all');
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
   const [showCartModal, setShowCartModal] = useState<boolean>(false);
+  const [stepTiers, setStepTiers] = useState<StepOfferTier[]>([]);
+  const [bestStepOffer, setBestStepOffer] = useState<StepOfferTier | null>(null);
 
   // New supplement form state
   const [newName, setNewName] = useState('');
@@ -52,6 +54,24 @@ export const SupplementStoreView: React.FC<SupplementStoreViewProps> = ({
 
   useEffect(() => {
     loadSupplements();
+  }, []);
+
+  // Load earned step-based offers for the promo strip
+  useEffect(() => {
+    let cancelled = false;
+    const loadStepOffers = async () => {
+      try {
+        const res = await apiService.fetchStepOffers();
+        if (!cancelled) {
+          setStepTiers(res.tiers || []);
+          setBestStepOffer(res.nextTier && res.tiers ? res.tiers.filter(t => t.earned).pop() || null : null);
+        }
+      } catch (err) {
+        console.warn('Step offers unavailable:', err);
+      }
+    };
+    loadStepOffers();
+    return () => { cancelled = true; };
   }, []);
 
   const loadSupplements = async () => {
@@ -173,6 +193,48 @@ export const SupplementStoreView: React.FC<SupplementStoreViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Step Rewards Promo Strip */}
+      {stepTiers.length > 0 && (
+        <section
+          className={`neo-convex rounded-2xl p-4 border-l-4 ${bestStepOffer ? 'border-emerald-500' : 'border-amber-400'} flex flex-col sm:flex-row items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition-transform`}
+          onClick={() => onSelectTab('step-tracker')}
+        >
+          <div className="flex items-center gap-3">
+            <div className={`w-10 h-10 rounded-full neo-concave flex items-center justify-center shrink-0 ${bestStepOffer ? 'text-emerald-500' : 'text-amber-500'}`}>
+              🚶
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-on-surface">
+                {bestStepOffer
+                  ? `🎉 ${bestStepOffer.code} Unlocked — ${bestStepOffer.value}% Off at Checkout`
+                  : 'Walk to Unlock Supplement Discounts'}
+              </h4>
+              <p className="text-xs text-on-surface-variant">
+                {bestStepOffer
+                  ? 'Your step reward applies automatically at checkout.'
+                  : stepTiers.length > 0
+                    ? `${stepTiers[0].stepsRemaining.toLocaleString()} steps to your first ${stepTiers[0].value}% offer (${stepTiers[0].code})`
+                    : 'Track steps with the Step Tracker to earn offers.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex gap-1.5 text-[9px] font-extrabold">
+            {stepTiers.map((tier) => (
+              <span
+                key={tier.code}
+                className={`px-2 py-1 rounded-lg border ${
+                  tier.earned
+                    ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700'
+                    : 'neo-concave text-on-surface-variant opacity-60'
+                }`}
+              >
+                {tier.earned ? '✓' : '🔒'} {tier.value}%
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Daily Supplement Intake Tracker Section */}
       <section className="neo-convex rounded-3xl p-6 space-y-4">

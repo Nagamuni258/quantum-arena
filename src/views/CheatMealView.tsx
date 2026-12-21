@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react'; 
 import { 
   Pizza, 
   Flame, 
@@ -10,18 +10,23 @@ import {
   Sparkles, 
   CheckCircle2, 
   Trash2,
-  Image as ImageIcon
+  Image as ImageIcon,
+  XCircle,
+  TrendingUp
 } from 'lucide-react';
-import { TabType, CheatMealRecord } from '../types';
+import { TabType, CheatMealRecord, CheatMealApprovalResult } from '../types';
 import { apiService } from '../services/apiService';
 
 interface CheatMealViewProps {
   onSelectTab: (tab: TabType) => void;
+  onMealLogged?: () => void;
 }
 
-export const CheatMealView: React.FC<CheatMealViewProps> = ({ onSelectTab }) => {
+export const CheatMealView: React.FC<CheatMealViewProps> = ({ onSelectTab, onMealLogged }) => {
   const [cheatMeals, setCheatMeals] = useState<CheatMealRecord[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [approvalImpact, setApprovalImpact] = useState<CheatMealApprovalResult['nutritionImpact'] | null>(null);
 
   // Modal & Mode State
   const [showLogModal, setShowLogModal] = useState(false);
@@ -196,7 +201,55 @@ export const CheatMealView: React.FC<CheatMealViewProps> = ({ onSelectTab }) => 
     setShowLogModal(false);
   };
 
-  const totalCheatCalories = cheatMeals.reduce((a, b) => a + b.calories, 0);
+  // Approve cheat meal as eaten - triggers protein/calorie recalculation on backend
+  const handleApproveMeal = async (mealId: string) => {
+    setProcessingId(mealId);
+    try {
+      const result = await apiService.approveCheatMeal(mealId);
+      setCheatMeals((prev) =>
+        prev.map((m) =>
+          m.id === mealId
+            ? { ...m, approvalStatus: 'self_approved', approvedAt: new Date().toISOString() }
+            : m
+        )
+      );
+      setApprovalImpact(result.nutritionImpact);
+      // Refresh app-level daily summary so protein totals update everywhere
+      onMealLogged?.();
+      setTimeout(() => setApprovalImpact(null), 6000);
+    } catch (err: any) {
+      console.error('Failed to approve cheat meal:', err);
+      alert(err.message || 'Could not approve cheat meal');
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  // Mark cheat meal as skipped - removes it from all totals
+  const handleRejectMeal = async (mealId: string) => {
+    setProcessingId(mealId);
+    try {
+      await apiService.rejectCheatMeal(mealId, 'Marked as not eaten');
+      setCheatMeals((prev) =>
+        prev.map((m) =>
+          m.id === mealId ? { ...m, approvalStatus: 'rejected', approvedAt: null } : m
+        )
+      );
+      onMealLogged?.();
+    } catch (err: any) {
+      console.error('Failed to reject cheat meal:', err);
+      alert(err.message || 'Could not update cheat meal');
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  // Only eaten (approved) meals count against the weekly budget
+  const eatenMeals = cheatMeals.filter(
+    (m) => m.approvalStatus === 'approved' || m.approvalStatus === 'self_approved'
+  );
+  const pendingMeals = cheatMeals.filter((m) => !m.approvalStatus || m.approvalStatus === 'pending');
+  const totalCheatCalories = eatenMeals.reduce((a, b) => a + b.calories, 0);
   const weeklyBudget = 1500;
   const remainingBudget = weeklyBudget - totalCheatCalories;
 
@@ -252,6 +305,24 @@ export const CheatMealView: React.FC<CheatMealViewProps> = ({ onSelectTab }) => 
         </div>
       </section>
 
+      {/* Protein Recalculation Impact Banner (shown after approving) */}
+      {approvalImpact && (
+        <section className="neo-convex rounded-2xl p-5 border-l-4 border-emerald-500 flex items-center gap-4 animate-in slide-in-from-top-4 fade-in duration-300">
+          <div className="w-10 h-10 rounded-full neo-concave flex items-center justify-center text-emerald-500 shrink-0">
+            <TrendingUp className="w-5 h-5" />
+          </div>
+          <div className="flex-1">
+            <h4 className="text-sm font-bold text-on-surface flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-500" /> Cheat Meal Counted - Totals Updated!
+            </h4>
+            <p className="text-xs text-on-surface-variant mt-0.5">
+              Added to today's nutrition: <strong className="text-primary">+{approvalImpact.proteinAdded}g protein</strong>
+              {' '}• +{approvalImpact.caloriesAdded} kcal • C: {approvalImpact.carbsAdded}g • F: {approvalImpact.fatAdded}g
+            </p>
+          </div>
+        </section>
+      )}
+
       {/* Burn Offset Recommender Card */}
       <section className="neo-convex rounded-2xl p-5 border-l-4 border-amber-500 flex flex-col md:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -277,7 +348,9 @@ export const CheatMealView: React.FC<CheatMealViewProps> = ({ onSelectTab }) => 
       <section className="space-y-3">
         <div className="flex justify-between items-center px-1">
           <h3 className="text-sm font-bold text-on-surface uppercase tracking-wider">Recent Food Camera & Treat Logs</h3>
-          <span className="text-xs font-bold text-rose-500">{cheatMeals.length} Recorded</span>
+          <span className="text-xs font-bold text-rose-500">
+            {cheatMeals.length} Recorded{pendingMeals.length > 0 ? ` • ${pendingMeals.length} Pending` : ''}
+          </span>
         </div>
 
         {loading ? (
@@ -287,46 +360,107 @@ export const CheatMealView: React.FC<CheatMealViewProps> = ({ onSelectTab }) => 
             No cheat meals logged yet this week. Keep up the clean streak!
           </div>
         ) : (
-          cheatMeals.map((item) => (
-            <div key={item.id} className="neo-convex rounded-2xl p-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                {item.photoUrl ? (
-                  <img
-                    src={item.photoUrl}
-                    alt={item.name}
-                    className="w-12 h-12 object-cover rounded-xl border border-white/20 shrink-0"
-                  />
-                ) : (
-                  <div className="w-12 h-12 rounded-xl neo-concave flex items-center justify-center text-rose-500 shrink-0">
-                    <Pizza className="w-6 h-6" />
-                  </div>
-                )}
+          cheatMeals.map((item) => {
+            const isEaten = item.approvalStatus === 'approved' || item.approvalStatus === 'self_approved';
+            const isRejected = item.approvalStatus === 'rejected';
+            const isPending = !item.approvalStatus || item.approvalStatus === 'pending';
 
-                <div>
-                  <h4 className="text-sm font-bold text-on-surface flex items-center gap-1.5">
-                    {item.name}
-                    {item.source === 'camera' && (
-                      <span className="bg-rose-100 text-rose-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
-                        <Camera className="w-2.5 h-2.5" /> Camera Log
-                      </span>
-                    )}
-                  </h4>
-                  <p className="text-xs text-on-surface-variant">
-                    {item.date} • Recommended Offset: {item.burnTimeNeeded}
-                  </p>
-                  {(item.protein || item.carbs) && (
-                    <div className="flex gap-2 text-[10px] text-on-surface-variant pt-0.5 font-medium">
-                      <span>P: {item.protein || 0}g</span>
-                      <span>C: {item.carbs || 0}g</span>
-                      <span>F: {item.fats || 0}g</span>
+            return (
+            <div
+              key={item.id}
+              className={`neo-convex rounded-2xl p-4 space-y-3 ${isRejected ? 'opacity-60' : ''}`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {item.photoUrl ? (
+                    <img
+                      src={item.photoUrl}
+                      alt={item.name}
+                      className={`w-12 h-12 object-cover rounded-xl border border-white/20 shrink-0 ${isRejected ? 'grayscale' : ''}`}
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-xl neo-concave flex items-center justify-center text-rose-500 shrink-0">
+                      <Pizza className="w-6 h-6" />
                     </div>
                   )}
+
+                  <div>
+                    <h4 className="text-sm font-bold text-on-surface flex items-center gap-1.5 flex-wrap">
+                      {item.name}
+                      {item.source === 'camera' && (
+                        <span className="bg-rose-100 text-rose-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
+                          <Camera className="w-2.5 h-2.5" /> Camera Log
+                        </span>
+                      )}
+                      {isEaten && (
+                        <span className="bg-emerald-100 text-emerald-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
+                          <CheckCircle2 className="w-2.5 h-2.5" /> Eaten - In Today's Totals
+                        </span>
+                      )}
+                      {isPending && (
+                        <span className="bg-amber-100 text-amber-700 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full">
+                          Pending Confirmation
+                        </span>
+                      )}
+                      {isRejected && (
+                        <span className="bg-gray-200 text-gray-600 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
+                          <XCircle className="w-2.5 h-2.5" /> Skipped
+                        </span>
+                      )}
+                    </h4>
+                    <p className="text-xs text-on-surface-variant">
+                      {item.date} • Recommended Offset: {item.burnTimeNeeded}
+                    </p>
+                    {(item.protein || item.carbs) && (
+                      <div className="flex gap-2 text-[10px] text-on-surface-variant pt-0.5 font-medium">
+                        <span>P: {item.protein || 0}g</span>
+                        <span>C: {item.carbs || 0}g</span>
+                        <span>F: {item.fats || 0}g</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
+
+                <span className={`text-sm font-black shrink-0 ${isRejected ? 'text-on-surface-variant line-through' : 'text-rose-500'}`}>
+                  +{item.calories} kcal
+                </span>
               </div>
 
-              <span className="text-sm font-black text-rose-500 shrink-0">+{item.calories} kcal</span>
+              {/* Approve / Skip Actions */}
+              {isPending && (
+                <div className="flex gap-2 pt-1">
+                  <button
+                    onClick={() => handleApproveMeal(item.id)}
+                    disabled={processingId === item.id}
+                    className="flex-1 bg-emerald-500 text-white text-[11px] font-extrabold py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-transform disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {processingId === item.id ? 'Updating...' : 'I Ate It (Count in Totals)'}
+                  </button>
+                  <button
+                    onClick={() => handleRejectMeal(item.id)}
+                    disabled={processingId === item.id}
+                    className="flex-1 neo-button-secondary text-[11px] font-extrabold py-2.5 rounded-xl flex items-center justify-center gap-1.5 text-on-surface active:scale-95 disabled:opacity-50"
+                  >
+                    <XCircle className="w-3.5 h-3.5 text-gray-500" />
+                    Didn't Eat It
+                  </button>
+                </div>
+              )}
+
+              {/* Undo skip option for rejected meals */}
+              {isRejected && (
+                <button
+                  onClick={() => handleApproveMeal(item.id)}
+                  disabled={processingId === item.id}
+                  className="w-full neo-button-secondary text-[10px] font-extrabold py-2 rounded-xl text-primary disabled:opacity-50"
+                >
+                  Actually, I did eat it (count it)
+                </button>
+              )}
             </div>
-          ))
+            );
+          })
         )}
       </section>
 

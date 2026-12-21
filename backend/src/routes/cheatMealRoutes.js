@@ -58,6 +58,34 @@ router.get('/allowed', async (req, res) => {
   }
 });
 
+// Approve cheat meal as eaten ("I ate it") - recalculates daily protein/calorie totals
+router.post('/:mealId/approve', async (req, res) => {
+  try {
+    const result = await cheatMealService.approveCheatMealAsEaten(
+      req.user.userId,
+      req.params.mealId,
+      req.body?.reflection || null
+    );
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// Reject cheat meal as skipped ("Didn't eat it") - excluded from all totals
+router.post('/:mealId/reject', async (req, res) => {
+  try {
+    const result = await cheatMealService.rejectCheatMeal(
+      req.user.userId,
+      req.params.mealId,
+      req.body?.notes || ''
+    );
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
 // Delete cheat meal
 router.delete('/:mealId', async (req, res) => {
   try {

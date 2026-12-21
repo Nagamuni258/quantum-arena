@@ -1,4 +1,4 @@
-import { Supplement, Coupon, OrderDetails, CheatMealRecord, CartItem, Recipe, Achievement, Meal, Exercise, AnalysisResult } from '../types';
+import { Supplement, Coupon, OrderDetails, CheatMealRecord, CheatMealApprovalResult, StepOfferTier, CartItem, Recipe, Achievement, Meal, Exercise, AnalysisResult } from '../types';
 
 import { API_BASE_URL } from '../config';
 
@@ -291,7 +291,9 @@ class ApiService {
         date: m.mealDate,
         burnTimeNeeded: m.recoverySuggestions?.cardioRecommendation || `${Math.round((m.estimatedCalories || 600) / 14)} min Cardio`,
         photoUrl: m.photoUrl,
-        source: m.source,
+        source: m.source === 'photo_ai' || m.source === 'camera' ? 'camera' : 'manual',
+        approvalStatus: m.approvalStatus || 'self_approved',
+        approvedAt: m.approvedAt || null,
       }));
     }
     return [];
@@ -316,7 +318,8 @@ class ApiService {
         estimatedCarbs: mealData.carbs || 60,
         estimatedFat: mealData.fats || 25,
         photoUrl: mealData.photoUrl,
-        source: mealData.source || 'manual',
+        // Backend enum: manual | photo_ai | barcode | restaurant
+        source: mealData.source === 'camera' ? 'photo_ai' : 'manual',
       }),
     });
 
@@ -331,7 +334,39 @@ class ApiService {
       burnTimeNeeded: `${minutes} min Cardio / Circuit`,
       photoUrl: mealData.photoUrl,
       source: mealData.source || 'manual',
+      approvalStatus: (res.log as any).approvalStatus || 'pending',
+      approvedAt: null,
     };
+  }
+
+  // Approve cheat meal as eaten - recalculates daily protein/calorie totals
+  async approveCheatMeal(mealId: string): Promise<CheatMealApprovalResult> {
+    return this.request<CheatMealApprovalResult>(`/cheat-meal/${mealId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  }
+
+  // Mark cheat meal as skipped/not eaten
+  async rejectCheatMeal(mealId: string, notes = ''): Promise<any> {
+    return this.request<any>(`/cheat-meal/${mealId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ notes }),
+    });
+  }
+
+  // Fetch step-count based supplement offers earned today
+  async fetchStepOffers(steps?: number, subtotal?: number): Promise<{
+    steps: number;
+    tiers: StepOfferTier[];
+    bestOffer: Coupon | null;
+    nextTier: StepOfferTier | null;
+  }> {
+    const params = new URLSearchParams();
+    if (steps !== undefined) params.append('steps', String(steps));
+    if (subtotal !== undefined) params.append('subtotal', String(subtotal));
+    const qs = params.toString();
+    return this.request<any>(`/coupons/step-offers${qs ? `?${qs}` : ''}`);
   }
 
   async fetchCheatMealAnalysis(weeks = 4): Promise<any> {

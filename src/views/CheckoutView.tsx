@@ -1,15 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MaterialSymbol } from '../components/MaterialSymbol';
-import { CartItem, TabType, Coupon } from '../types';
+import { CartItem, TabType, Coupon, StepOfferTier } from '../types';
 import { apiService } from '../services/apiService';
 
 interface CheckoutViewProps {
   onSelectTab: (tab: TabType) => void;
   cart: CartItem[];
   onClearCart: () => void;
+  stepCount?: number;
 }
 
-export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, onClearCart }) => {
+export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, onClearCart, stepCount = 0 }) => {
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'apple' | 'google'>('card');
   const [cardNumber, setCardNumber] = useState('•••• •••• •••• 4242');
   const [expiry, setExpiry] = useState('12/28');
@@ -23,6 +24,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, o
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponSuccess, setCouponSuccess] = useState<string | null>(null);
   const [validating, setValidating] = useState(false);
+
+  // Step-based reward state
+  const [stepTiers, setStepTiers] = useState<StepOfferTier[]>([]);
+  const [stepBestOffer, setStepBestOffer] = useState<Coupon | null>(null);
+  const isStepRewardApplied = !!appliedCoupon && appliedCoupon.code.startsWith('STEP');
 
   // Default fallback item if cart empty
   const defaultItems: CartItem[] = [
@@ -49,6 +55,39 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, o
   const discount = appliedCoupon ? appliedCoupon.discountAmount : 0;
   const shipping = 0; // Free express shipping
   const total = Math.max(0, subtotal - discount + shipping);
+
+  // Fetch earned step rewards whenever cart value or steps change
+  useEffect(() => {
+    let cancelled = false;
+    const loadStepOffers = async () => {
+      try {
+        const res = await apiService.fetchStepOffers(stepCount, subtotal);
+        if (!cancelled) {
+          setStepTiers(res.tiers || []);
+          setStepBestOffer(res.bestOffer || null);
+          // Auto-apply best step reward if user already had one applied and it upgraded
+          if (res.bestOffer && appliedCoupon?.code.startsWith('STEP') && res.bestOffer.code !== appliedCoupon.code) {
+            setAppliedCoupon(res.bestOffer);
+            setCouponSuccess(`Upgraded to ${res.bestOffer.code} — saved $${res.bestOffer.discountAmount.toFixed(2)}!`);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load step offers:', err);
+      }
+    };
+    loadStepOffers();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stepCount, subtotal]);
+
+  // Apply the best earned step reward as the active discount
+  const handleApplyStepReward = () => {
+    if (!stepBestOffer) return;
+    setAppliedCoupon(stepBestOffer);
+    setCouponInput('');
+    setCouponError(null);
+    setCouponSuccess(`Step reward ${stepBestOffer.code} applied! Saved $${stepBestOffer.discountAmount.toFixed(2)} 🚶`);
+  };
 
   const handleApplyCoupon = async (codeToApply?: string) => {
     const code = (codeToApply || couponInput).trim();
@@ -238,6 +277,61 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, o
           )}
         </div>
 
+        {/* Step-Based Rewards Section */}
+        {stepTiers.length > 0 && (
+          <div className="pt-2 border-t border-surface-container-high space-y-3">
+            <label className="text-xs font-bold text-on-surface-variant block uppercase tracking-wider">
+              🚶 Step Rewards ({stepCount.toLocaleString()} steps today)
+            </label>
+
+            <div className="flex flex-wrap gap-1.5 text-[10px] font-extrabold">
+              {stepTiers.map((tier) => (
+                <span
+                  key={tier.code}
+                  className={`px-2.5 py-1 rounded-lg border transition-all ${
+                    tier.earned
+                      ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700'
+                      : 'neo-concave text-on-surface-variant opacity-60'
+                  }`}
+                >
+                  {tier.earned ? '✓' : '🔒'} {tier.code} ({tier.value}% off)
+                  {!tier.earned && ` — ${tier.stepsRemaining.toLocaleString()} steps left`}
+                </span>
+              ))}
+            </div>
+
+            {stepBestOffer && !isStepRewardApplied && (
+              <button
+                type="button"
+                onClick={handleApplyStepReward}
+                className="w-full neo-concave p-3 rounded-xl border-l-4 border-emerald-500 bg-emerald-50/20 flex items-center justify-between active:scale-[0.98] transition-transform"
+              >
+                <span className="text-xs font-bold text-emerald-700 text-left">
+                  🎉 You earned <strong>{stepBestOffer.code}</strong> — apply {stepBestOffer.value}% off?
+                </span>
+                <span className="text-[10px] font-extrabold text-white bg-emerald-500 px-3 py-1.5 rounded-lg shrink-0 ml-2">
+                  Apply
+                </span>
+              </button>
+            )}
+
+            {stepBestOffer && isStepRewardApplied && (
+              <div className="flex items-center justify-between neo-concave p-3 rounded-xl border-l-4 border-emerald-500 bg-emerald-50/20">
+                <span className="text-xs font-bold text-emerald-700">
+                  ✓ {appliedCoupon?.code} step reward active
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRemoveCoupon}
+                  className="text-[10px] text-rose-500 font-extrabold uppercase hover:underline"
+                >
+                  Remove
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Price Breakdown */}
         <div className="space-y-2 pt-2 text-xs border-t border-surface-container-high">
           <div className="flex justify-between text-on-surface-variant">
@@ -247,7 +341,9 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, o
 
           {appliedCoupon && (
             <div className="flex justify-between text-emerald-600 font-bold">
-              <span>Coupon Discount ({appliedCoupon.code})</span>
+              <span>
+                {isStepRewardApplied ? 'Step Reward' : 'Coupon Discount'} ({appliedCoupon.code})
+              </span>
               <span>-${discount.toFixed(2)}</span>
             </div>
           )}

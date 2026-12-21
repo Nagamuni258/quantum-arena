@@ -107,6 +107,32 @@ export interface CheatMealRecord {
   burnTimeNeeded: string;
   photoUrl?: string;
   source?: 'manual' | 'camera';
+  approvalStatus?: 'pending' | 'approved' | 'rejected' | 'self_approved';
+  approvedAt?: string | null;
+}
+
+export interface CheatMealApprovalResult {
+  cheatMeal: any;
+  nutritionImpact: {
+    caloriesAdded: number;
+    proteinAdded: number;
+    carbsAdded: number;
+    fatAdded: number;
+    nutritionLogId: string | null;
+  };
+  dailySummary: any;
+}
+
+export interface StepOfferTier {
+  code: string;
+  type: 'percentage' | 'fixed';
+  value: number;
+  minPurchase: number;
+  discountAmount: number;
+  description: string;
+  earned: boolean;
+  requiredSteps: number;
+  stepsRemaining: number;
 }
 
 

@@ -26,6 +26,8 @@ const cheatMealLogSchema = new mongoose.Schema({
   approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   approvedAt: Date,
   accountabilityPartnerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  // Nutrition log created when meal is approved as eaten (for protein/calorie recalculation)
+  linkedNutritionLogId: { type: mongoose.Schema.Types.ObjectId, ref: 'NutritionLog', default: null },
   // Self-reflection (for self-approval mode)
   selfReflection: {
     howDoYouFeel: String, // "How do you feel after this meal?"
