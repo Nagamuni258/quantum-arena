@@ -197,7 +197,8 @@ class ApiService {
 
   async fetchSupplementSchedule(): Promise<Supplement[]> {
     const res = await this.request<{ success: boolean; data: Supplement[] }>('/supplements/schedule');
-    if (res && res.data) return res.data;
+    // The list comes back with `_id` only; the cart and schedule match on `id`
+    if (res && res.data) return res.data.map((s: any) => ({ ...s, id: s.id || s._id }));
     return [];
   }
 

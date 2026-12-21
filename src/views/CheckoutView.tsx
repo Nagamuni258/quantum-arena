@@ -24,32 +24,15 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, o
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponSuccess, setCouponSuccess] = useState<string | null>(null);
   const [validating, setValidating] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [paidTotal, setPaidTotal] = useState(0);
 
   // Step-based reward state
   const [stepTiers, setStepTiers] = useState<StepOfferTier[]>([]);
   const [stepBestOffer, setStepBestOffer] = useState<Coupon | null>(null);
   const isStepRewardApplied = !!appliedCoupon && appliedCoupon.code.startsWith('STEP');
 
-  // Default fallback item if cart empty
-  const defaultItems: CartItem[] = [
-    {
-      supplement: {
-        id: '2',
-        name: 'Cold-Filtered Whey Isolate',
-        dosage: '30g Scoop',
-        time: 'Post Workout',
-        category: 'Protein',
-        price: 54.99,
-        taken: false,
-        rating: 4.9,
-        image: 'https://images.unsplash.com/photo-1593095948071-474c5cc2989d?auto=format&fit=crop&q=80&w=500',
-        description: 'Hydrolyzed whey isolate for maximum protein synthesis.'
-      },
-      quantity: 1
-    }
-  ];
-
-  const activeCart = cart.length > 0 ? cart : defaultItems;
+  const activeCart = cart;
 
   const subtotal = activeCart.reduce((sum, item) => sum + (item.supplement.price * item.quantity), 0);
   const discount = appliedCoupon ? appliedCoupon.discountAmount : 0;
@@ -121,8 +104,9 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, o
 
   const handleCompletePurchase = async () => {
     setSubmitting(true);
+    setOrderError(null);
     try {
-      await apiService.createOrder({
+      const order = await apiService.createOrder({
         cartItems: activeCart,
         subtotal,
         discount,
@@ -131,6 +115,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, o
         paymentMethod
       });
 
+      setPaidTotal(order.total);
       setIsSuccess(true);
       setTimeout(() => {
         onClearCart();
@@ -139,7 +124,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, o
       }, 2500);
     } catch (err) {
       console.error('Order creation error:', err);
-      setIsSuccess(true);
+      setOrderError(err instanceof Error ? err.message : 'Could not place your order');
     } finally {
       setSubmitting(false);
     }
@@ -153,7 +138,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, o
         </div>
         <h2 className="text-3xl font-black text-on-surface">Order Confirmed!</h2>
         <p className="text-xs text-on-surface-variant leading-relaxed">
-          Your supplement order of <strong className="text-primary">${total.toFixed(2)}</strong> has been saved and is scheduled for express delivery.
+          Your supplement order of <strong className="text-primary">${paidTotal.toFixed(2)}</strong> has been saved and is scheduled for express delivery.
         </p>
         {appliedCoupon && (
           <div className="bg-emerald-50 text-emerald-800 text-xs font-bold py-2 px-4 rounded-xl inline-block">
@@ -456,10 +441,14 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({ onSelectTab, cart, o
         </p>
       </div>
 
+      {orderError && (
+        <p role="alert" className="text-xs text-rose-500 font-bold text-center">{orderError}</p>
+      )}
+
       {/* Complete Purchase Action Button */}
       <button
         onClick={handleCompletePurchase}
-        disabled={submitting}
+        disabled={submitting || activeCart.length === 0}
         className="w-full h-14 rounded-2xl neo-button-primary text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer active:scale-95 shadow-xl disabled:opacity-50"
       >
         <MaterialSymbol icon="lock" />
