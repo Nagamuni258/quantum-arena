@@ -285,6 +285,7 @@ export function App() {
             onSelectTab={navigateToTab}
             cart={cart}
             onClearCart={handleClearCart}
+            stepCount={stepCount}
           />
         )}
 
@@ -296,7 +297,10 @@ export function App() {
         )}
 
         {currentTab === 'cheat-meal' && (
-          <CheatMealView onSelectTab={navigateToTab} />
+          <CheatMealView
+            onSelectTab={navigateToTab}
+            onMealLogged={fetchInitialData}
+          />
         )}
 
         {currentTab === 'scanner' && (

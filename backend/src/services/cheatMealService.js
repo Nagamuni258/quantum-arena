@@ -1,15 +1,137 @@
 // C:\Users\nagam\OneDrive\Desktop\fitai prj\backend\src\services\cheatMealService.js
-import { CheatMealLog, UserProfile, UserAchievement, AccountabilityPartner } from '../models/index.js';
+import { CheatMealLog, UserProfile, UserAchievement, AccountabilityPartner, NutritionLog } from '../models/index.js';
 import { profileService } from './profileService.js';
 
 class CheatMealService {
+  // Approve cheat meal as actually eaten ("I ate it")
+  // Creates a linked NutritionLog entry so daily protein/calorie totals recalculate
+  async approveCheatMealAsEaten(userId, mealId, reflection = null) {
+    const cheatMeal = await CheatMealLog.findOne({ _id: mealId, userId });
+
+    if (!cheatMeal) {
+      throw new Error('Cheat meal not found');
+    }
+    if (cheatMeal.approvalStatus === 'rejected') {
+      throw new Error('This cheat meal was marked as skipped');
+    }
+    if (cheatMeal.approvalStatus === 'approved' || cheatMeal.approvalStatus === 'self_approved') {
+      throw new Error('Cheat meal already counted as eaten');
+    }
+
+    cheatMeal.approvalStatus = 'self_approved';
+    cheatMeal.approvedAt = new Date();
+    if (reflection) {
+      cheatMeal.selfReflection = { ...cheatMeal.selfReflection, ...reflection };
+    }
+
+    // Create the nutrition log that recalculates today's totals
+    const nutritionLog = await this.syncCheatMealToNutrition(userId, cheatMeal);
+
+    await cheatMeal.save();
+
+    // Recalculate weekly budget after counting it
+    const weekStart = new Date(cheatMeal.mealDate);
+    weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+    weekStart.setHours(0, 0, 0, 0);
+
+    const weeklyStats = await CheatMealLog.getWeeklyStats(userId, weekStart);
+    cheatMeal.weeklyBudgetUsed = weeklyStats.totalCalories;
+    cheatMeal.weeklyBudgetRemaining = weeklyStats.remainingBudget;
+    await cheatMeal.save();
+
+    // Return refreshed daily summary so client can show updated protein values
+    const dailySummary = await NutritionLog.getDailySummary(userId, new Date());
+
+    return {
+      cheatMeal,
+      nutritionImpact: {
+        caloriesAdded: nutritionLog?.totalCalories || 0,
+        proteinAdded: nutritionLog?.totalProtein || 0,
+        carbsAdded: nutritionLog?.totalCarbs || 0,
+        fatAdded: nutritionLog?.totalFat || 0,
+        nutritionLogId: nutritionLog?._id || null,
+      },
+      dailySummary,
+      weeklyStats,
+    };
+  }
+
+  // Mark cheat meal as NOT eaten (skipped) - excluded from all totals
+  async rejectCheatMeal(userId, mealId, notes = '') {
+    const cheatMeal = await CheatMealLog.findOne({ _id: mealId, userId });
+
+    if (!cheatMeal) {
+      throw new Error('Cheat meal not found');
+    }
+
+    const wasCounted = cheatMeal.approvalStatus === 'approved' || cheatMeal.approvalStatus === 'self_approved';
+
+    cheatMeal.approvalStatus = 'rejected';
+    cheatMeal.approvedAt = null;
+    if (notes) {
+      cheatMeal.selfReflection = { ...cheatMeal.selfReflection, notes };
+    }
+    await cheatMeal.save();
+
+    // If it was previously counted, remove its nutrition log so totals recalculate back down
+    let removedNutritionLog = false;
+    if (wasCounted && cheatMeal.linkedNutritionLogId) {
+      const res = await NutritionLog.deleteOne({ _id: cheatMeal.linkedNutritionLogId, userId });
+      removedNutritionLog = res.deletedCount > 0;
+    }
+
+    const weekStart = new Date(cheatMeal.mealDate);
+    weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+    weekStart.setHours(0, 0, 0, 0);
+
+    const weeklyStats = await CheatMealLog.getWeeklyStats(userId, weekStart);
+
+    return {
+      cheatMeal,
+      removedNutritionLog,
+      weeklyStats,
+    };
+  }
+
+  // Sync an approved cheat meal into a NutritionLog (upsert by linked id)
+  async syncCheatMealToNutrition(userId, cheatMeal) {
+    let log = cheatMeal.linkedNutritionLogId
+      ? await NutritionLog.findOne({ _id: cheatMeal.linkedNutritionLogId, userId })
+      : null;
+
+    if (!log) {
+      log = new NutritionLog({ userId });
+    }
+
+    log.mealType = 'other';
+    log.mealName = `${cheatMeal.description} (Cheat Meal)`;
+    log.items = [{
+      name: cheatMeal.description,
+      quantity: 1,
+      unit: 'serving',
+      calories: cheatMeal.estimatedCalories || 0,
+      protein: cheatMeal.estimatedProtein || 0,
+      carbs: cheatMeal.estimatedCarbs || 0,
+      fat: cheatMeal.estimatedFat || 0,
+      source: 'manual',
+    }];
+    log.loggedAt = cheatMeal.mealDate || new Date();
+    log.source = 'manual';
+    log.notes = 'Auto-created from approved cheat meal';
+
+    await log.save();
+
+    cheatMeal.linkedNutritionLogId = log._id;
+    return log;
+  }
+
   // Log a cheat meal
   async logCheatMeal(userId, cheatMealData) {
     const profile = await UserProfile.findOne({ userId });
     const recovery = CheatMealLog.calculateRecovery(cheatMealData, profile);
 
-    // Check for accountability partner
-    let approvalStatus = 'self_approved';
+    // Every logged meal starts pending - user must confirm "I ate it" or "skipped"
+    let approvalStatus = 'pending';
     let accountabilityPartnerId = null;
 
     const partner = await AccountabilityPartner.findOne({
@@ -19,11 +141,7 @@ class CheatMealService {
     });
 
     if (partner) {
-      approvalStatus = 'pending';
       accountabilityPartnerId = partner.partnerUserId;
-
-      // Notify partner (would integrate with notification service)
-      // await notificationService.notifyCheatMealPending(partner.partnerUserId, cheatMealData);
     }
 
     const cheatMeal = new CheatMealLog({

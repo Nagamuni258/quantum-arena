@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { MaterialSymbol } from '../components/MaterialSymbol';
-import { TabType } from '../types';
+import { TabType, StepOfferTier } from '../types';
 import { apiService } from '../services/apiService';
 
 interface StepTrackerViewProps {
@@ -22,6 +22,8 @@ export const StepTrackerView: React.FC<StepTrackerViewProps> = ({ onSelectTab, s
   const [distance, setDistance] = useState<string>('0 km');
   const [activeTime, setActiveTime] = useState<string>('0 min');
   const [caloriesBurned, setCaloriesBurned] = useState<number>(0);
+  const [stepTiers, setStepTiers] = useState<StepOfferTier[]>([]);
+  const [nextTier, setNextTier] = useState<StepOfferTier | null>(null);
 
   useEffect(() => {
     const loadActivity = async () => {
@@ -54,6 +56,24 @@ export const StepTrackerView: React.FC<StepTrackerViewProps> = ({ onSelectTab, s
       }
     };
     loadActivity();
+  }, [stepCount]);
+
+  // Fetch step-based supplement offers whenever step count updates
+  useEffect(() => {
+    let cancelled = false;
+    const loadStepOffers = async () => {
+      try {
+        const res = await apiService.fetchStepOffers(stepCount);
+        if (!cancelled) {
+          setStepTiers(res.tiers || []);
+          setNextTier(res.nextTier || null);
+        }
+      } catch (err) {
+        console.error('Failed to load step offers:', err);
+      }
+    };
+    loadStepOffers();
+    return () => { cancelled = true; };
   }, [stepCount]);
 
   return (
@@ -103,6 +123,70 @@ export const StepTrackerView: React.FC<StepTrackerViewProps> = ({ onSelectTab, s
             <span className="text-sm font-extrabold text-on-surface">{caloriesBurned} kcal</span>
           </div>
         </div>
+      </section>
+
+      {/* Step-Based Supplement Offers */}
+      <section className="neo-convex rounded-3xl p-6 space-y-4">
+        <div className="flex justify-between items-center">
+          <h3 className="text-sm font-bold text-on-surface uppercase tracking-wider">Offers Earned by Steps</h3>
+          <button
+            onClick={() => onSelectTab('store')}
+            className="neo-button-secondary text-[10px] font-extrabold px-3 py-1.5 rounded-xl text-primary active:scale-95"
+          >
+            Go to Store
+          </button>
+        </div>
+        <p className="text-xs text-on-surface-variant -mt-2">
+          Walk or run to unlock supplement discounts. Offers apply automatically at checkout.
+        </p>
+
+        {stepTiers.length === 0 ? (
+          <div className="text-center py-4 text-xs text-on-surface-variant font-bold neo-concave rounded-2xl p-4">
+            Loading step rewards...
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {stepTiers.map((tier) => (
+              <div
+                key={tier.code}
+                className={`neo-concave p-4 rounded-2xl flex items-center justify-between gap-3 border-l-4 ${
+                  tier.earned ? 'border-emerald-500' : 'border-transparent opacity-60'
+                }`}
+              >
+                <div>
+                  <h4 className="text-xs font-black text-on-surface flex items-center gap-1.5">
+                    {tier.earned ? '🎁' : '🔒'} {tier.code}
+                  </h4>
+                  <p className="text-[10px] text-on-surface-variant mt-0.5">{tier.description}</p>
+                  {!tier.earned && tier.stepsRemaining > 0 && (
+                    <p className="text-[10px] font-bold text-secondary mt-0.5">
+                      {tier.stepsRemaining.toLocaleString()} steps to go
+                    </p>
+                  )}
+                </div>
+                <span className={`text-sm font-black shrink-0 ${tier.earned ? 'text-emerald-600' : 'text-on-surface-variant'}`}>
+                  {tier.value}%
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Next Tier Progress */}
+        {nextTier && nextTier.stepsRemaining > 0 && (
+          <div className="space-y-1.5 pt-1">
+            <div className="flex justify-between text-[11px] font-extrabold text-on-surface-variant">
+              <span>Next reward: {nextTier.code} ({nextTier.value}% off)</span>
+              <span>{Math.min(100, Math.round((stepCount / nextTier.requiredSteps) * 100))}%</span>
+            </div>
+            <div className="h-2.5 neo-concave rounded-full overflow-hidden p-0.5">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-secondary to-primary transition-all duration-500"
+                style={{ width: `${Math.min(100, (stepCount / nextTier.requiredSteps) * 100)}%` }}
+              ></div>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Hourly Walking Activity Timeline */}
