@@ -15,8 +15,8 @@ export const AuthView: React.FC<AuthViewProps> = ({ mode, onSelectTab, onLoginSu
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Login Form State
-  const [email, setEmail] = useState('athlete@fitai.pro');
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
   // Onboarding Form State
   const [height, setHeight] = useState('180');
@@ -46,7 +46,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ mode, onSelectTab, onLoginSu
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      await register(email, password || 'password123', `User ${email.split('@')[0]}`);
+      await register(email, password, email.split('@')[0]);
       // Create profile with onboarding data
       await fetch(`${API_BASE_URL}/profile`, {
         method: 'PUT',
@@ -56,7 +56,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ mode, onSelectTab, onLoginSu
           weightKg: parseFloat(weight),
           age: parseInt(age),
           stepLengthCm: parseInt(stepLength),
-          goalType: 'weight_gain',
+          goalType: 'muscle_gain',
           goalWeightKg: parseFloat(goalWeight),
         }),
       });
@@ -78,6 +78,30 @@ export const AuthView: React.FC<AuthViewProps> = ({ mode, onSelectTab, onLoginSu
         </div>
 
         <form onSubmit={handleOnboardingSubmit} className="space-y-4 flex-grow mt-2">
+          {[
+            { id: 'signup-email', label: 'Email Address', icon: 'mail', type: 'email', value: email, set: setEmail, auto: 'email', min: undefined },
+            { id: 'signup-password', label: 'Password (at least 8 characters)', icon: 'lock', type: 'password', value: password, set: setPassword, auto: 'new-password', min: 8 },
+          ].map((field) => (
+            <div className="space-y-1" key={field.id}>
+              <label className="font-title-sm text-title-sm text-on-surface flex items-center gap-2 text-xs font-bold" htmlFor={field.id}>
+                <MaterialSymbol icon={field.icon} className="text-primary" />
+                {field.label}
+              </label>
+              <div className="neo-concave rounded-xl h-12 flex items-center px-4">
+                <input
+                  className="w-full bg-transparent border-none focus:ring-0 text-on-surface font-body-bold text-xs"
+                  id={field.id}
+                  type={field.type}
+                  autoComplete={field.auto}
+                  required
+                  minLength={field.min}
+                  value={field.value}
+                  onChange={(e) => field.set(e.target.value)}
+                />
+              </div>
+            </div>
+          ))}
+
           {/* Height */}
           <div className="space-y-1">
             <label className="font-title-sm text-title-sm text-on-surface flex items-center gap-2 text-xs font-bold" htmlFor="height">
@@ -220,7 +244,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ mode, onSelectTab, onLoginSu
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full bg-transparent border-none focus:ring-0 text-on-surface font-body-bold text-xs"
-              placeholder="athlete@fitai.pro"
+              placeholder="you@example.com"
             />
           </div>
         </div>
