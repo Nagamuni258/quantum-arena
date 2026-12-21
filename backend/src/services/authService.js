@@ -1,7 +1,16 @@
 // C:\Users\nagam\OneDrive\Desktop\fitai prj\backend\src\services\authService.js
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { config } from '../config/index.js';
 import { User } from '../models/index.js';
+
+// Reset and email-verification tokens share the access-token secret but carry a
+// `type`, so they must not be accepted as access tokens.
+const verifyAccessJwt = (token) => {
+  const decoded = jwt.verify(token, config.jwt.secret);
+  if (decoded.type) throw new Error('Not an access token');
+  return decoded;
+};
 
 class AuthService {
   authMiddleware(req, res, next) {
@@ -13,7 +22,7 @@ class AuthService {
     }
 
     try {
-      const decoded = jwt.verify(token, config.jwt.secret);
+      const decoded = verifyAccessJwt(token);
       req.user = { userId: decoded.userId, email: decoded.email, role: decoded.role };
       next();
     } catch (err) {
@@ -31,7 +40,8 @@ class AuthService {
 
   generateRefreshToken(user) {
     const token = jwt.sign(
-      { userId: user._id, type: 'refresh' },
+      // jti keeps tokens issued within the same second distinct, so revoking one is exact
+      { userId: user._id, type: 'refresh', jti: crypto.randomUUID() },
       config.jwt.refreshSecret,
       { expiresIn: config.jwt.refreshExpiresIn }
     );
@@ -83,7 +93,7 @@ class AuthService {
 
   async verifyAccessToken(token) {
     try {
-      const decoded = jwt.verify(token, config.jwt.secret);
+      const decoded = verifyAccessJwt(token);
       const user = await User.findById(decoded.userId);
       if (!user || !user.isActive) return null;
       return user;
@@ -161,8 +171,9 @@ class AuthService {
     return { accessToken: newAccessToken, refreshToken: newRefreshToken };
   }
 
-  async logout(userId, refreshToken) {
-    await this.revokeRefreshToken(userId, refreshToken);
+  async logout(refreshToken) {
+    const user = await this.verifyRefreshToken(refreshToken);
+    if (user) await this.revokeRefreshToken(user._id, refreshToken);
   }
 
   async logoutAll(userId) {
