@@ -75,7 +75,7 @@ router.post('/change-password', authService.authMiddleware.bind(authService), as
 router.post('/forgot-password', authLimiter, async (req, res) => {
   try {
     const { email } = req.body;
-    await authService.forgotPassword(email);
+    await authService.requestPasswordReset(email);
     res.json({ message: 'If email exists, reset instructions were sent' });
   } catch (error) {
     res.status(400).json({ error: error.message });
