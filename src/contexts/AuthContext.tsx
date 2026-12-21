@@ -16,7 +16,7 @@ interface AuthContextType {
   accessToken: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password?: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -112,130 +112,47 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return response.json();
   };
 
-  const login = async (email: string, password?: string): Promise<void> => {
-    setIsLoading(true);
+  // Sign in or sign up against the backend. Failures throw so the form can show
+  // why. These must not touch isLoading: App swaps in its loading screen then,
+  // which would unmount the form and lose the error message.
+  const startSession = async (path: 'login' | 'register', body: object): Promise<void> => {
+    let response: Response;
     try {
-      let data: any = null;
-      try {
-        const response = await fetch(`${API_BASE_URL}/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password: password || 'password123' }),
-        });
-
-        if (response.ok) {
-          data = await response.json();
-        }
-      } catch (e) {
-        console.warn('Backend API connection offline, proceeding with instant session');
-      }
-
-      // Resilient fallback if backend server/database is offline or returned error
-      if (!data || !data.accessToken) {
-        const cleanEmail = email || 'athlete@fitai.pro';
-        const cleanName = cleanEmail.includes('@') ? cleanEmail.split('@')[0] : 'Athlete';
-        data = {
-          accessToken: 'fitai_demo_access_token_9999',
-          refreshToken: 'fitai_demo_refresh_token_9999',
-          user: {
-            id: 'fitai_user_demo',
-            email: cleanEmail,
-            name: cleanName.charAt(0).toUpperCase() + cleanName.slice(1),
-            role: 'user',
-            isEmailVerified: true,
-            createdAt: new Date().toISOString(),
-            lastLoginAt: new Date().toISOString()
-          }
-        };
-      }
-
-      const userObj: User = {
-        id: data.user._id || data.user.id || 'fitai_user_demo',
-        email: data.user.email || email,
-        name: data.user.name || 'Athlete',
-        avatar: data.user.avatar,
-        role: data.user.role || 'user',
-        isEmailVerified: data.user.isEmailVerified ?? true,
-        createdAt: data.user.createdAt || new Date().toISOString(),
-        lastLoginAt: data.user.lastLoginAt || new Date().toISOString(),
-      };
-
-      setToken(data.accessToken, data.refreshToken);
-      setUser(userObj);
-      setAccessToken(data.accessToken);
-      localStorage.setItem(USER_KEY, JSON.stringify(userObj));
-    } catch (err: any) {
-      console.error('Login fallback error:', err);
-      // Emergency session fallback
-      const fallbackUser: User = {
-        id: 'user_fallback',
-        email: email || 'athlete@fitai.pro',
-        name: 'Fitness Athlete',
-        role: 'user',
-        isEmailVerified: true,
-        createdAt: new Date().toISOString()
-      };
-      setToken('emergency_token_123', 'emergency_refresh_123');
-      setUser(fallbackUser);
-      setAccessToken('emergency_token_123');
-      localStorage.setItem(USER_KEY, JSON.stringify(fallbackUser));
-    } finally {
-      setIsLoading(false);
+      response = await fetch(`${API_BASE_URL}/auth/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new Error('Cannot reach the server. Check your connection and try again.');
     }
+
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.accessToken || !data?.user) {
+      throw new Error(data?.error || data?.message || 'Something went wrong. Please try again.');
+    }
+
+    const userObj: User = {
+      id: data.user._id || data.user.id,
+      email: data.user.email,
+      name: data.user.name,
+      avatar: data.user.avatar,
+      role: data.user.role || 'user',
+      isEmailVerified: data.user.isEmailVerified ?? false,
+      createdAt: data.user.createdAt,
+      lastLoginAt: data.user.lastLoginAt,
+    };
+
+    setToken(data.accessToken, data.refreshToken);
+    localStorage.setItem(USER_KEY, JSON.stringify(userObj));
+    setUser(userObj);
+    setAccessToken(data.accessToken);
   };
 
-  const register = async (email: string, password: string, name: string): Promise<void> => {
-    setIsLoading(true);
-    try {
-      let data: any = null;
-      try {
-        const response = await fetch(`${API_BASE_URL}/auth/register`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password, name }),
-        });
+  const login = (email: string, password: string) => startSession('login', { email, password });
 
-        if (response.ok) {
-          data = await response.json();
-        }
-      } catch (e) {
-        console.warn('Backend API connection offline during registration');
-      }
-
-      if (!data || !data.accessToken) {
-        data = {
-          accessToken: 'fitai_demo_access_token_9999',
-          refreshToken: 'fitai_demo_refresh_token_9999',
-          user: {
-            id: 'fitai_user_new',
-            email,
-            name: name || 'Athlete',
-            role: 'user',
-            isEmailVerified: true,
-            createdAt: new Date().toISOString()
-          }
-        };
-      }
-
-      const userObj: User = {
-        id: data.user._id || data.user.id || 'fitai_user_new',
-        email: data.user.email || email,
-        name: data.user.name || name || 'Athlete',
-        avatar: data.user.avatar,
-        role: data.user.role || 'user',
-        isEmailVerified: data.user.isEmailVerified ?? true,
-        createdAt: data.user.createdAt || new Date().toISOString(),
-      };
-
-      setToken(data.accessToken, data.refreshToken);
-      setUser(userObj);
-      setAccessToken(data.accessToken);
-      localStorage.setItem(USER_KEY, JSON.stringify(userObj));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
+  const register = (email: string, password: string, name: string) =>
+    startSession('register', { email, password, name });
   const logout = async (): Promise<void> => {
     setIsLoading(true);
     try {
@@ -263,7 +180,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const savedToken = getToken().accessToken;
       const savedUser = localStorage.getItem(USER_KEY);
 
-      if (savedToken && savedUser) {
+      // Older builds saved placeholder "demo" tokens; only a real JWT counts.
+      if (savedToken && savedToken.split('.').length !== 3) {
+        setToken(null, null);
+        localStorage.removeItem(USER_KEY);
+      } else if (savedToken && savedUser) {
         try {
           const parsed = JSON.parse(savedUser);
           setUser(parsed);
