@@ -1,16 +1,9 @@
 import express from 'express';
-import { Coupon, Order, ActivityLog } from '../models/index.js';
+import { Coupon, Order } from '../models/index.js';
 import { authService } from '../services/authService.js';
+import { priceOrder, getTodaySteps, STEP_OFFER_TIERS } from '../services/pricingService.js';
 
 const router = express.Router();
-
-// Step-count reward tiers - earn supplement offers by walking/running
-const STEP_OFFER_TIERS = [
-  { minSteps: 5000, code: 'STEP5', value: 5, description: '5% off supplements - walked 5,000 steps!' },
-  { minSteps: 8000, code: 'STEP10', value: 10, description: '10% off supplements - walked 8,000 steps!' },
-  { minSteps: 12000, code: 'STEP15', value: 15, description: '15% off supplements - walked 12,000 steps!' },
-  { minSteps: 15000, code: 'STEP20', value: 20, description: '20% off supplements - 15,000+ steps champion!' },
-];
 
 // Validate coupon - does not require auth (users may apply coupons as guests)
 router.post('/validate', async (req, res) => {
@@ -110,20 +103,10 @@ router.post('/validate', async (req, res) => {
 // Get user's available coupons - requires auth
 router.use(authService.authMiddleware.bind(authService));
 
-// GET /api/coupons/step-offers?steps=N - Earned offers based on step count
-// If steps param missing, falls back to summing today's ActivityLog steps
+// GET /api/coupons/step-offers - Offers earned from today's recorded steps
 router.get('/step-offers', async (req, res) => {
   try {
-    let steps = parseInt(req.query.steps);
-    if (Number.isNaN(steps) || steps < 0) {
-      const startOfDay = new Date();
-      startOfDay.setHours(0, 0, 0, 0);
-      const todayActivities = await ActivityLog.find({
-        userId: req.user.userId,
-        startedAt: { $gte: startOfDay },
-      }).select('stepCount').lean();
-      steps = todayActivities.reduce((sum, a) => sum + (a.stepCount || 0), 0);
-    }
+    const steps = await getTodaySteps(req.user.userId);
 
     const tiers = STEP_OFFER_TIERS.map((tier) => {
       const cartSubtotal = parseFloat(req.query.subtotal) || 0;
@@ -203,45 +186,36 @@ router.get('/', async (req, res) => {
 // POST /api/checkout/order - Process supplement order (requires auth)
 router.post('/order', async (req, res) => {
   try {
-    const { cartItems, subtotal, discount, total, paymentMethod, couponCode } = req.body;
+    const { cartItems, couponCode, paymentMethod } = req.body;
+    const priced = await priceOrder(req.user.userId, { cartItems, couponCode });
 
-    // Map frontend cart shape { supplement: {...}, quantity } to Order item schema
-    const isValidObjectId = (v) => typeof v === 'string' && /^[0-9a-fA-F]{24}$/.test(v);
-    const mappedItems = (cartItems || []).map((item) => ({
-      supplement: isValidObjectId(String(item.supplement?.id))
-        ? item.supplement.id
-        : new (Order.base.Types.ObjectId)(),
-      name: item.supplement?.name || 'Supplement',
-      dosage: item.supplement?.dosage || undefined,
-      price: Number(item.supplement?.price) || 0,
-      quantity: Math.max(1, parseInt(item.quantity) || 1),
-    }));
+    // Claim the coupon use first so a usage limit cannot be overrun
+    if (priced.couponId) {
+      const claimed = await Coupon.findOneAndUpdate(
+        {
+          _id: priced.couponId,
+          $or: [{ usageLimit: null }, { $expr: { $lt: ['$usedCount', '$usageLimit'] } }],
+        },
+        { $inc: { usedCount: 1 } }
+      );
+      if (!claimed) throw new Error('Coupon usage limit reached');
+    }
 
-    // Create the order
-    const orderNumber = `FITAI-${Date.now()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
     const order = new Order({
       userId: req.user.userId,
-      orderNumber,
-      cartItems: mappedItems,
-      subtotal: subtotal || 0,
-      discount: discount || 0,
-      couponCodeApplied: couponCode || null,
-      total: total || 0,
+      orderNumber: `FITAI-${Date.now()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`,
+      cartItems: priced.items,
+      subtotal: priced.subtotal,
+      discount: priced.discount,
+      couponCodeApplied: priced.couponCode,
+      total: priced.total,
       paymentMethod: paymentMethod || 'card',
-      paymentStatus: total === 0 ? 'paid' : 'pending',
+      // No payment provider is connected, so only a free order counts as paid
+      paymentStatus: priced.total === 0 ? 'paid' : 'pending',
       status: 'confirmed',
     });
 
     await order.save();
-
-    // Increment coupon usage count if applied
-    if (couponCode) {
-      const cleanCode = couponCode.trim().toUpperCase();
-      await Coupon.findOneAndUpdate(
-        { code: cleanCode, $or: [{ userId: req.user.userId }, { userId: null }] },
-        { $inc: { usedCount: 1 } }
-      );
-    }
 
     const populated = await Order.findById(order._id)
       .populate('cartItems.supplement', 'name image category')
